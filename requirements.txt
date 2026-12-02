@@ -1,0 +1,10 @@
+insightface
+onnxruntime
+opencv-python-headless
+numpy
+pandas
+pillow
+matplotlib
+networkx>=3.0
+scikit-learn>=1.3
+tqdm

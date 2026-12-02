@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Face cluster viewer</title>
+<style>
+  :root {
+    color-scheme: light;
+    --board: #e6e9e4;      /* page background, like archival mount board */
+    --panel: #f2f3f0;
+    --mat: #fcfcfa;        /* the mat around each face print */
+    --ink: #22292b;
+    --muted: #5d696b;
+    --line: #c8cec7;
+    --accent: #2f5f7a;
+    --on-accent: #ffffff;
+    --lead: #8f6410;
+    --mixed: #a33a32;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --board: #1b2022;
+      --panel: #222829;
+      --mat: #2c3335;
+      --ink: #e4e8e4;
+      --muted: #9aa5a5;
+      --line: #3a4345;
+      --accent: #8db8d1;
+      --on-accent: #12232c;
+      --lead: #d9a94a;
+      --mixed: #e07a70;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--board);
+    color: var(--ink);
+    font: 15px/1.45 var(--sans);
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+    min-height: 100vh;
+  }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* Sidebar */
+  .sidebar {
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    position: sticky;
+    top: 0;
+  }
+  .sidebar-head { padding: 20px 18px 12px; }
+  h1 {
+    font-family: var(--serif);
+    font-size: 1.4rem;
+    font-weight: 600;
+    margin: 0 0 4px;
+  }
+  .summary { color: var(--muted); font-size: 0.85rem; margin: 0; }
+  .filters { display: flex; gap: 6px; padding: 0 18px 10px; }
+  .filters button {
+    flex: 1;
+    font-size: 0.85rem;
+    padding: 6px 4px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+  }
+  .filters button[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+  }
+  .search {
+    margin: 0 18px 12px;
+    padding: 7px 10px;
+    font: inherit;
+    font-size: 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--mat);
+    color: var(--ink);
+  }
+  .cluster-list {
+    list-style: none;
+    margin: 0;
+    padding: 0 8px 16px;
+    overflow-y: auto;
+    flex: 1;
+  }
+  .cluster-list button {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+  }
+  .cluster-list button:hover { background: var(--board); }
+  .cluster-list button[aria-current="true"] {
+    background: var(--board);
+    box-shadow: inset 3px 0 var(--accent);
+  }
+  .count { margin-left: auto; color: var(--muted); font-size: 0.85rem; }
+  .tag {
+    font-size: 0.72rem;
+    padding: 0 6px;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+  }
+  .tag.lead { color: var(--lead); }
+  .tag.mixed { color: var(--mixed); }
+  .empty { color: var(--muted); padding: 10px; font-size: 0.9rem; }
+
+  /* Main area */
+  main { padding: 32px 40px 72px; }
+  h2 {
+    font-family: var(--serif);
+    font-size: 2rem;
+    font-weight: 600;
+    margin: 0 0 4px;
+  }
+  h3 {
+    font-family: var(--serif);
+    font-size: 1.2rem;
+    font-weight: 600;
+    margin: 40px 0 6px;
+  }
+  .lede { color: var(--muted); margin: 0 0 14px; max-width: 70ch; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0 0 16px; padding: 0; }
+  .chips li {
+    font-size: 0.85rem;
+    padding: 2px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel);
+  }
+  .note {
+    max-width: 70ch;
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border-left: 3px solid currentColor;
+    background: var(--panel);
+  }
+  .note.lead { color: var(--lead); }
+  .note.mixed { color: var(--mixed); }
+  .note span { color: var(--ink); }
+
+  /* Face prints: the crops shown like mounted photographs with catalog labels */
+  .prints {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+    gap: 22px;
+    margin-top: 24px;
+  }
+  .prints.small { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 16px; margin-top: 12px; }
+  .print {
+    display: block;
+    width: 100%;
+    padding: 12px 12px 10px;
+    border: 1px solid var(--line);
+    background: var(--mat);
+    text-align: left;
+    cursor: pointer;
+  }
+  .print img, .print .missing {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 5;
+    object-fit: cover;
+    background: var(--board);
+  }
+  .print .missing {
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+  .print .filename {
+    font-family: var(--serif);
+    font-size: 0.82rem;
+    line-height: 1.35;
+    margin-top: 9px;
+    overflow-wrap: anywhere;
+  }
+  .print .meta { color: var(--muted); font-size: 0.75rem; margin-top: 2px; }
+  .print.same-photo { border-color: var(--mixed); box-shadow: inset 0 0 0 1px var(--mixed); }
+  .print[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+
+  .photo-detail {
+    margin-top: 28px;
+    padding: 18px 20px 20px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .photo-detail h3 { margin-top: 0; }
+  .photo-detail .filename { font-family: var(--serif); margin: 0 0 2px; overflow-wrap: anywhere; }
+
+  .links { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; max-width: 560px; }
+  .links button {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px;
+    border: 1px solid var(--line);
+    background: var(--mat);
+    text-align: left;
+    cursor: pointer;
+  }
+  .links img { width: 44px; height: 55px; object-fit: cover; background: var(--board); }
+  .links .count { margin-right: 8px; }
+
+  .legend { display: grid; gap: 10px; max-width: 70ch; margin-top: 18px; }
+  .legend p { margin: 0; }
+
+  @media (max-width: 760px) {
+    body { grid-template-columns: 1fr; }
+    .sidebar { position: static; height: 45vh; border-right: 0; border-bottom: 1px solid var(--line); }
+    main { padding: 22px 18px 48px; }
+    h2 { font-size: 1.6rem; }
+  }
+</style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <h1>Face clusters</h1>
+      <p class="summary" id="summary"></p>
+    </div>
+    <div class="filters" id="filters"></div>
+    <input class="search" id="search" type="search" placeholder="Search filenames" aria-label="Search filenames">
+    <ul class="cluster-list" id="cluster-list"></ul>
+  </aside>
+  <main id="main"></main>
+
+<script>
+  const DATA = /*DATA*/null;
+
+  // ---- Lookups built once ----
+  const clusterById = new Map(DATA.clusters.map(cluster => [cluster.id, cluster]));
+  const clustersBySize = [...DATA.clusters].sort(
+    (a, b) => b.faces.length - a.faces.length || a.id - b.id
+  );
+  const facesByPhoto = new Map();
+  DATA.faces.forEach((face, index) => {
+    if (!facesByPhoto.has(face.photo)) facesByPhoto.set(face.photo, []);
+    facesByPhoto.get(face.photo).push(index);
+  });
+
+  const FILTERS = [
+    { key: "lead", label: "Leads", test: cluster => cluster.lead },
+    { key: "mixed", label: "Mixed", test: cluster => cluster.mixed },
+    { key: "all", label: "All", test: () => true },
+  ];
+
+  // ---- Page state ----
+  let activeFilter = DATA.clusters.some(cluster => cluster.lead) ? "lead" : "all";
+  let searchText = "";
+  let selectedFace = null;
+  let shownCluster = null;
+
+  // ---- Small helpers ----
+  function el(tag, props = {}, children = []) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+      if (key === "class") node.className = value;
+      else if (key === "text") node.textContent = value;
+      else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+      else node.setAttribute(key, value);
+    }
+    for (const child of [].concat(children)) {
+      if (child) node.append(child);
+    }
+    return node;
+  }
+
+  function plural(count, word) {
+    return `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
+  }
+
+  function cropImage(face) {
+    const url = face.crop.split("/").map(encodeURIComponent).join("/");
+    const img = el("img", { src: url, alt: `Face from ${face.filename}`, loading: "lazy" });
+    img.addEventListener("error", () => img.replaceWith(el("div", { class: "missing", text: "Crop not found" })));
+    return img;
+  }
+
+  function currentClusterId() {
+    const match = location.hash.match(/^#cluster-(\d+)$/);
+    return match ? Number(match[1]) : null;
+  }
+
+  function openCluster(clusterId, faceIndex = null) {
+    selectedFace = faceIndex;
+    if (clusterId === currentClusterId()) {
+      renderMain();  // same cluster: the hash won't change, so redraw directly
+      return;
+    }
+    shownCluster = clusterId;
+    location.hash = `cluster-${clusterId}`;
+  }
+
+  // ---- Sidebar ----
+  function visibleClusters() {
+    const filter = FILTERS.find(f => f.key === activeFilter);
+    return clustersBySize.filter(cluster => {
+      if (!filter.test(cluster)) return false;
+      if (!searchText) return true;
+      return cluster.faces.some(i => DATA.faces[i].filename.toLowerCase().includes(searchText));
+    });
+  }
+
+  function emptyListMessage() {
+    if (searchText) return "No clusters in this view have a matching filename.";
+    if (activeFilter === "lead") {
+      return "No leads. If you expected some, check that the folder names in museum_faces.py match your image folders exactly, then rerun both scripts.";
+    }
+    return "No clusters in this view.";
+  }
+
+  function renderSidebar() {
+    document.getElementById("summary").textContent =
+      `${plural(DATA.clusters.length, "cluster")} from ${plural(DATA.faces.length, "face")}. ` +
+      `${plural(DATA.unclustered, "face")} didn't match anyone.`;
+
+    document.getElementById("filters").replaceChildren(...FILTERS.map(filter =>
+      el("button", {
+        "aria-pressed": String(filter.key === activeFilter),
+        onclick: () => { activeFilter = filter.key; renderSidebar(); },
+        text: `${filter.label} (${DATA.clusters.filter(filter.test).length})`,
+      })
+    ));
+
+    const current = currentClusterId();
+    const clusters = visibleClusters();
+    const list = document.getElementById("cluster-list");
+    if (!clusters.length) {
+      list.replaceChildren(el("li", { class: "empty", text: emptyListMessage() }));
+      return;
+    }
+    list.replaceChildren(...clusters.map(cluster =>
+      el("li", {}, el("button", {
+        "aria-current": String(cluster.id === current),
+        onclick: () => openCluster(cluster.id),
+      }, [
+        el("span", { text: `Cluster ${cluster.id}` }),
+        cluster.lead ? el("span", { class: "tag lead", text: "Lead" }) : null,
+        cluster.mixed ? el("span", { class: "tag mixed", text: "Mixed" }) : null,
+        el("span", { class: "count", text: plural(cluster.faces.length, "face") }),
+      ]))
+    ));
+  }
+
+  // ---- Main area ----
+  function renderIntro() {
+    return [
+      el("h2", { text: "Choose a cluster" }),
+      el("p", { class: "lede", text:
+        "Each cluster is a group of faces the model thinks belong to one person. " +
+        "Pick one from the list to see its faces, which folders they came from, and who else appears with them." }),
+      el("div", { class: "legend" }, [
+        el("p", {}, [el("span", { class: "tag lead", text: "Lead" }),
+          " Unidentified faces are grouped with faces from named photos, so they may be the same person."]),
+        el("p", {}, [el("span", { class: "tag mixed", text: "Mixed" }),
+          " Two or more faces come from the same photo, so this cluster contains more than one person."]),
+      ]),
+    ];
+  }
+
+  function facePrint(faceIndex, { highlight = false, caption = null, onclick }) {
+    const face = DATA.faces[faceIndex];
+    return el("button", {
+      class: `print${highlight ? " same-photo" : ""}`,
+      "aria-pressed": String(faceIndex === selectedFace),
+      onclick,
+    }, [
+      cropImage(face),
+      el("div", { class: "filename", text: face.filename }),
+      el("div", { class: "meta", text: caption ?? face.category }),
+    ]);
+  }
+
+  function photoDetail(faceIndex) {
+    const face = DATA.faces[faceIndex];
+    const others = facesByPhoto.get(face.photo).filter(i => i !== faceIndex);
+    return el("section", { class: "photo-detail", id: "photo-detail" }, [
+      el("h3", { text: "In this photo" }),
+      el("p", { class: "filename", text: face.filename }),
+      el("p", { class: "lede", text: `${face.category}. Detection confidence ${face.score}.` }),
+      others.length
+        ? el("div", { class: "prints small" }, others.map(other => {
+            const otherCluster = DATA.faces[other].cluster;
+            const inCluster = otherCluster !== -1;
+            return facePrint(other, {
+              caption: inCluster ? `Cluster ${otherCluster}` : "Not in a cluster",
+              onclick: () => { if (inCluster) openCluster(otherCluster, other); },
+            });
+          }))
+        : el("p", { class: "lede", text: "No other faces were found in this photo." }),
+    ]);
+  }
+
+  function connectionList(cluster) {
+    if (!cluster.connections.length) {
+      return el("p", { class: "lede", text: "This person doesn't appear with anyone else who is in a cluster." });
+    }
+    return el("ul", { class: "links" }, cluster.connections.map(link => {
+      const other = clusterById.get(link.cluster);
+      return el("li", {}, el("button", { onclick: () => openCluster(link.cluster) }, [
+        cropImage(DATA.faces[other.faces[0]]),
+        el("span", { text: `Cluster ${link.cluster}` }),
+        el("span", { class: "count", text: plural(link.shared_photos, "shared photo") }),
+      ]));
+    }));
+  }
+
+  function renderCluster(cluster) {
+    const photoCounts = new Map();
+    for (const i of cluster.faces) {
+      const photo = DATA.faces[i].photo;
+      photoCounts.set(photo, (photoCounts.get(photo) ?? 0) + 1);
+    }
+
+    return [
+      el("h2", { text: `Cluster ${cluster.id}` }),
+      el("p", { class: "lede", text:
+        `${plural(cluster.faces.length, "face")} from ${plural(photoCounts.size, "photo")}. ` +
+        "Select a face to see who else is in its photo." }),
+      el("ul", { class: "chips" }, Object.entries(cluster.categories).map(([folder, count]) =>
+        el("li", { text: `${folder || "No folder"}: ${count}` }))),
+      cluster.lead ? el("p", { class: "note lead" }, el("span", { text:
+        "Unidentified faces are grouped here with faces from named photos. Compare them to judge whether they're the same person." })) : null,
+      cluster.mixed ? el("p", { class: "note mixed" }, el("span", { text:
+        "Faces outlined in red come from the same photo, so this cluster contains more than one person." })) : null,
+      el("div", { class: "prints" }, cluster.faces.map(i => facePrint(i, {
+        highlight: photoCounts.get(DATA.faces[i].photo) > 1,
+        onclick: () => {
+          selectedFace = selectedFace === i ? null : i;
+          renderMain();
+          document.getElementById("photo-detail")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        },
+      }))),
+      selectedFace !== null && cluster.faces.includes(selectedFace) ? photoDetail(selectedFace) : null,
+      el("h3", { text: "Seen with" }),
+      el("p", { class: "lede", text: "Other clusters that appear in the same photos, most shared first." }),
+      connectionList(cluster),
+    ];
+  }
+
+  function renderMain() {
+    const cluster = clusterById.get(currentClusterId());
+    document.getElementById("main").replaceChildren(...(cluster ? renderCluster(cluster) : renderIntro()).filter(Boolean));
+  }
+
+  // ---- Wiring ----
+  window.addEventListener("hashchange", () => {
+    if (currentClusterId() !== shownCluster) {
+      selectedFace = null;  // arrived by the back button or a typed link
+      shownCluster = currentClusterId();
+    }
+    renderSidebar();
+    renderMain();
+    window.scrollTo(0, 0);
+  });
+
+  document.getElementById("search").addEventListener("input", event => {
+    searchText = event.target.value.trim().toLowerCase();
+    renderSidebar();
+  });
+
+  shownCluster = currentClusterId();
+  renderSidebar();
+  renderMain();
+</script>
+</body>
+</html>
