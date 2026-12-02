@@ -1,6 +1,5 @@
 # Museum photos and everything derived from them
 images/
-outputs/
 
 # Python
 __pycache__/
